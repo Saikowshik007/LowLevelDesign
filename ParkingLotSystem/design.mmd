@@ -5,20 +5,23 @@ classDiagram
         -ParkingLotSystem instance$
         -ArrayList~ParkingFloor~ parkingFloors
         -AvailabilityStrategy availabilityStrategy
+        -TicketingStrategy ticketingStrategy
         -Map~VehicleType,Integer~ spotMap
-        +getInstance(int floors, AvailabilityStrategy strategy, Map spots) ParkingLotSystem$
-        +parkVehicle(Vehicle vehicle) ParkingSpot
-        +unparkVehicle(ParkingSpot spot) void
+        +getInstance(int floors, AvailabilityStrategy strategy, TicketingStrategy pricing, Map spots) ParkingLotSystem$
+        +parkVehicle(Vehicle vehicle) ParkingTicket
+        +unparkVehicle(ParkingTicket ticket) double
         +showAvailableParkingSpots() void
     }
 
     class ParkingFloor {
         -int floorNumber
-        -ArrayList~ParkingSpot~ parkingSpots
+        -List~ParkingSpot~ parkingSpots
         -AtomicInteger spotIds
         -AvailabilityStrategy availabilityStrategy
         -ReentrantLock lock
-        ~parkVehicle(Vehicle vehicle) ParkingSpot
+        +getFloorNumber() int
+        ~parkVehicle(Vehicle vehicle) ParkingTicket
+        ~unparkVehicle(ParkingTicket ticket, TicketingStrategy pricing) double
         ~getAvailableParkingSpots() List~ParkingSpot~
     }
 
@@ -26,23 +29,46 @@ classDiagram
         -VehicleType vehicleType
         -long parkingSpotId
         -int floorLevel
-        -ReentrantLock parkingSpotLock
-        -boolean available
-        -Vehicle vehicle
-        ~parkVehicle(Vehicle vehicle) ParkingSpot
-        ~unparkVehicle() void
+        -ParkingTicket activeTicket
+        +getVehicleType() VehicleType
+        +getParkingSpotId() long
+        +getFloorLevel() int
+        ~parkVehicle(Vehicle vehicle) ParkingTicket
+        ~validateTicket(ParkingTicket ticket) void
+        ~unparkVehicle(ParkingTicket ticket) void
         ~isAvailable() boolean
+    }
+
+    class ParkingTicket {
+        <<record>>
+        -UUID ticketId
+        -Vehicle vehicle
+        -ParkingSpot parkingSpot
+        -Instant entryTime
+        +ticketId() UUID
+        +vehicle() Vehicle
+        +parkingSpot() ParkingSpot
+        +entryTime() Instant
+    }
+
+    class TicketingStrategy {
+        <<interface>>
+        +calculateAmount(VehicleType vehicleType, Duration duration) double
+    }
+    class FlatRateStrategy {
+        -Map~VehicleType,Double~ feeMap
+        +calculateAmount(VehicleType vehicleType, Duration duration) double
     }
 
     class AvailabilityStrategy {
         <<interface>>
-        +getParkingSpot(ArrayList~ParkingSpot~ spots, VehicleType type) ParkingSpot
+        +getParkingSpot(List~ParkingSpot~ spots, VehicleType type) ParkingSpot
     }
     class ClosestFirstStrategy {
-        +getParkingSpot(ArrayList~ParkingSpot~ spots, VehicleType type) ParkingSpot
+        +getParkingSpot(List~ParkingSpot~ spots, VehicleType type) ParkingSpot
     }
     class SmallestFirstAvailability {
-        +getParkingSpot(ArrayList~ParkingSpot~ spots, VehicleType type) ParkingSpot
+        +getParkingSpot(List~ParkingSpot~ spots, VehicleType type) ParkingSpot
     }
 
     namespace vehicles {
@@ -76,20 +102,29 @@ classDiagram
     ParkingLotSystem "1" *-- "0..*" ParkingFloor : owns
     ParkingFloor "1" *-- "0..*" ParkingSpot : owns
     ParkingLotSystem --> AvailabilityStrategy : configures
+    ParkingLotSystem --> TicketingStrategy : configures
+    ParkingLotSystem ..> ParkingTicket : returns and accepts
     ParkingFloor --> AvailabilityStrategy : selects spots using
+    ParkingFloor ..> TicketingStrategy : calculates exit fee
+    ParkingFloor ..> ParkingTicket : validates and closes session
+    TicketingStrategy <|.. FlatRateStrategy
     AvailabilityStrategy <|.. ClosestFirstStrategy
     AvailabilityStrategy <|.. SmallestFirstAvailability
     AvailabilityStrategy ..> ParkingSpot : selects
-    ParkingSpot --> "0..1" Vehicle : current occupant
+    ParkingSpot --> "0..1" ParkingTicket : active session
+    ParkingTicket --> "1" Vehicle : parked vehicle
+    ParkingTicket --> "1" ParkingSpot : assigned spot
     ParkingSpot --> VehicleType : capacity
     Vehicle <|.. Car
+    Vehicle <|.. Bike
+    Vehicle <|.. Truck
     Vehicle ..> VehicleType : returns
     Car --> VehicleType
     Bike --> VehicleType
     Truck --> VehicleType
 
     note for ParkingLotSystem "Singleton initialization is synchronized."
-    note for ParkingFloor "Floor lock spans spot selection and parking."
-    note for ParkingSpot "Spot lock protects occupancy reads and changes."
-    note for Bike "Currently does not implement Vehicle."
-    note for Truck "Currently does not implement Vehicle."
+    note for ParkingFloor "Floor lock covers parking, availability filtering, and checkout.<br/>Checkout validates ownership and active ticket, captures exit time,<br/>calculates the fee, then releases the spot.<br/>Pricing failure leaves the session active."
+    note for ParkingSpot "Available when activeTicket is null.<br/>Occupancy operations require the owning floor lock.<br/>Stale and duplicate tickets are rejected."
+    note for ParkingTicket "Immutable session data with a unique UUID and entry timestamp."
+    note for FlatRateStrategy "Charges by vehicle type for completed hours.<br/>Partial hours are not billed."
