@@ -1,9 +1,10 @@
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class LockerSystem {
     private final List<Compartment> compartments;
 
-    private final Map<UUID, Compartment> allocatedMap;
+    private final ConcurrentHashMap<UUID, Compartment> allocatedMap;
 
     private final AllocationStrategy allocationStrategy;
 
@@ -16,10 +17,10 @@ public class LockerSystem {
             }
         }
         this.allocationStrategy = allocationStrategy;
-        this.allocatedMap = new HashMap<>();
+        this.allocatedMap = new ConcurrentHashMap<>();
     }
 
-    public Token insertPackage(Size size) {
+    public synchronized Token insertPackage(Size size) {
         var compartment = this.allocationStrategy.allocate(size,this.compartments);
         if(compartment == null) {
             throw new IllegalStateException("Cannot find compartment for size " + size);
@@ -29,13 +30,13 @@ public class LockerSystem {
         return token;
     }
 
-    public void pickup(UUID code) {
+    public synchronized void pickup(UUID code) {
         var compartment = this.allocatedMap.get(code);
         compartment.removePackage(code);
         this.allocatedMap.remove(code);
     }
 
-    public void releasePackages() {
+    public synchronized void releasePackages() {
         var openedCompartments = new ArrayList<Compartment>();
         var assignments = allocatedMap.values().iterator();
         while (assignments.hasNext()) {
