@@ -5,16 +5,14 @@ public record ApplyCatalogDiscount(Map<ToppingType, BigDecimal> disocunts, Price
     @Override
     public BigDecimal getPrice(Pizza pizza) {
         var subTotal = wrapper.getPrice(pizza);
-        for (ToppingType topping : disocunts.keySet()) {
-            for(ToppingType toppingType : pizza.getToppings().keySet()) {
-                if(toppingType.equals(topping)){
-                    subTotal.subtract(
-                            pizza.getToppings().get(toppingType)
-                                    .subtract(BigDecimal.ONE)
-                                    .multiply(disocunts.get(topping)));
-                }
+        for (var topping : pizza.getToppings().entrySet()) {
+            var discount = disocunts.get(topping.getKey());
+            if (discount != null) {
+                var extraQuantity = topping.getValue().subtract(BigDecimal.ONE);
+                subTotal = subTotal.subtract(extraQuantity.multiply(discount));
             }
         }
+
         return subTotal;
     }
 }
